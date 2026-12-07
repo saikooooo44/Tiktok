@@ -983,7 +983,7 @@ button {
 
   </aside>
 
-  <!-- ============ DROITE : balle, couleurs, musique ============ -->
+  <!-- ============ DROITE : balle, couleurs, synchro, musique ============ -->
   <aside class="side right">
 
     <details open>
@@ -1002,16 +1002,6 @@ button {
       <div class="control">
         <label>Durée maximale (secondes) <span id="durationValue">90</span></label>
         <input id="duration" type="range" min="5" max="300" value="90">
-      </div>
-
-      <div class="control">
-        <label>Chute dans le vide après (s) <span id="fallAfterValue">off</span></label>
-        <input id="fallAfter" type="number" min="0" step="0.5" value="0">
-      </div>
-
-      <div class="control">
-        <label>Gravité de la chute <span id="fallGravityValue">1200</span></label>
-        <input id="fallGravity" type="range" min="200" max="4000" step="50" value="1200">
       </div>
     </details>
 
@@ -1125,6 +1115,16 @@ button {
       <div class="control">
         <label>Décalage audio <span id="syncLatencyValue">0 ms</span></label>
         <input id="syncLatency" type="range" min="-300" max="300" step="5" value="0">
+      </div>
+
+      <div class="control">
+        <label>Chute dans le vide après (s) <span id="fallAfterValue">off</span></label>
+        <input id="fallAfter" type="number" min="0" step="0.5" value="0">
+      </div>
+
+      <div class="control">
+        <label>Gravité de la chute <span id="fallGravityValue">1200</span></label>
+        <input id="fallGravity" type="range" min="200" max="4000" step="50" value="1200">
       </div>
 
       <div class="status" id="syncInfo" style="text-align:left; margin-top:4px;">Ajoute une musique pour synchroniser sur les événements</div>
@@ -4511,6 +4511,7 @@ bindRange("gap", "gap", "gapValue", v => v + "°");
 bindRange("holes", "holes", "holesValue", v => v);
 
 // Chute dans le vide : 0 = désactivée. Le nombre peut être décimal.
+// Le champ est un nombre (pas un curseur) : on écoute "input" comme les autres.
 bindRange("fallAfter", "fallAfter", "fallAfterValue", v => v > 0 ? v + " s" : "off");
 bindRange("fallGravity", "fallGravity", "fallGravityValue");
 
