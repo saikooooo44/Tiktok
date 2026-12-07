@@ -1003,6 +1003,16 @@ button {
         <label>Durée maximale (secondes) <span id="durationValue">90</span></label>
         <input id="duration" type="range" min="5" max="300" value="90">
       </div>
+
+      <div class="control">
+        <label>Chute dans le vide après (s) <span id="fallAfterValue">off</span></label>
+        <input id="fallAfter" type="number" min="0" step="0.5" value="0">
+      </div>
+
+      <div class="control">
+        <label>Gravité de la chute <span id="fallGravityValue">1200</span></label>
+        <input id="fallGravity" type="range" min="200" max="4000" step="50" value="1200">
+      </div>
     </details>
 
     <details open>
@@ -1213,6 +1223,8 @@ const cfg = {
   offset: 0,
   zoom: 1,
   duration: 90,
+  fallAfter: 0,             // secondes avant la chute (0 = désactivée)
+  fallGravity: 1200,        // px/s² (repère logique 1080 x 1920)
 
   musicVolume: 80,
   muffleVolume: 55,
@@ -1271,6 +1283,7 @@ let exportEvents = [];       // [temps, son clair ?] enregistrés pendant l'expo
 let shift = 0;
 let shiftVel = 0;
 let crossFlash = 0;
+let falling = false;         // true une fois la chute dans le vide déclenchée
 let lastDrawTime = 0;
 let renderScale = 0.75;   // résolution actuelle du canvas
 let previewScale = 0.75;  // choix de l'utilisateur pour l'aperçu
@@ -1454,12 +1467,12 @@ function resetSimulation(keepLayout) {
   shift = 0;
   shiftVel = 0;
   crossFlash = 0;
+  falling = false;
   trailCount = 0;
   spLife.fill(0);
 
   ball.r = cfg.ballSize;
 
-  const initialAngle = random(0, TAU);
   const initialDirection = random(0, TAU);
 
   ball.x = 0;
@@ -1624,9 +1637,14 @@ function simRandomRange(min, max) {
 }
 
 // Un pas de simulation : d'abord la rotation des trous (et la synchro
-// si elle est active), puis la balle.
+// si elle est active), puis la balle. Une fois la chute déclenchée, la
+// balle ne touche plus rien et les trous tournent à vitesse normale.
 function simStep(dt) {
-  if (syncActive()) {
+  if (!falling && cfg.fallAfter > 0 && elapsed >= cfg.fallAfter) {
+    startFall();
+  }
+
+  if (syncActive() && !falling) {
     updateSync(dt);
   } else {
     rotRate = cfg.rotation * DEG;
@@ -1636,6 +1654,14 @@ function simStep(dt) {
   rotPhase += rotRate * dt;
   updatePhysics(dt);
   elapsed += dt;
+}
+
+// Déclenche la chute : la balle traverse les anneaux sans rebondir ni
+// les compter, et le son reste clair jusqu'à la fin.
+function startFall() {
+  falling = true;
+  setMusicClear(true);
+  updateStatus("Chute dans le vide");
 }
 
 // ======================================
@@ -1958,6 +1984,15 @@ function updateSyncInfo() {
 }
 
 function updatePhysics(dt) {
+  // Chute dans le vide : aucune collision, aucun anneau franchi.
+  // y positif = vers le bas à l'écran.
+  if (falling) {
+    ball.vy += cfg.fallGravity * dt;
+    ball.x += ball.vx * dt;
+    ball.y += ball.vy * dt;
+    return;
+  }
+
   const distanceToTravel = ballSpeed * dt;
 
   const maxStep = Math.max(
@@ -2810,7 +2845,6 @@ function drawRingsCPU(fullSpan) {
 
   const gradient = cfg.colorMode === "gradient";
   const colors = gradient ? getColorTable() : null;
-  const halfGap = cfg.gap * DEG / 2;
 
   ctx.lineWidth = cfg.stroke;
   ctx.lineCap = "butt";
@@ -3229,6 +3263,22 @@ function drawSparks() {
 }
 
 // ======================================
+// FIN DE SIMULATION
+// ======================================
+// Sans chute : durée réglée. Avec chute : la vidéo s'arrête à la fin
+// de la musique (décalage de début et de synchro pris en compte).
+
+function simEndTime() {
+  if (cfg.fallAfter > 0 && musicBuffer) {
+    const musicEnd = musicBuffer.duration - cfg.musicOffset - cfg.syncLatency / 1000;
+
+    return Math.max(0.5, musicEnd);
+  }
+
+  return cfg.duration;
+}
+
+// ======================================
 // BOUCLE D'ANIMATION
 // ======================================
 
@@ -3267,7 +3317,7 @@ function animate(timestamp) {
     simAccum -= SIM_DT;
     simStep(SIM_DT);
 
-    if (elapsed >= cfg.duration) {
+    if (elapsed >= simEndTime()) {
       finishSimulation();
       return;
     }
@@ -4218,7 +4268,7 @@ async function exportVideo() {
     const frameTime = 1 / fps;
     const stepsPerFrame = Math.round(frameTime / SIM_DT);
     const holdFrames = Math.round(fps * 0.6);   // image finale + fondu du son
-    const maxFrames = Math.ceil((cfg.duration + 2) * fps);
+    const maxFrames = Math.ceil((simEndTime() + 2) * fps);
 
     let frameIndex = 0;
     let holdCount = 0;
@@ -4232,7 +4282,7 @@ async function exportVideo() {
         for (let s = 0; s < stepsPerFrame && !finished; s++) {
           simStep(SIM_DT);
 
-          if (elapsed >= cfg.duration) finishSimulation();
+          if (elapsed >= simEndTime()) finishSimulation();
         }
 
         updateZoomSpring(frameTime);
@@ -4262,7 +4312,7 @@ async function exportVideo() {
       if (frameIndex % 6 === 0) {
         const percent = Math.min(
           99,
-          Math.round(100 * Math.max(level / cfg.count, elapsed / cfg.duration))
+          Math.round(100 * Math.max(level / cfg.count, elapsed / simEndTime()))
         );
 
         updateStatus("Export en cours… " + percent + " % (garde cet onglet ouvert)");
@@ -4459,6 +4509,10 @@ bindRange("drift", "drift", "driftValue", v => v + "°");
 bindRange("jitter", "jitter", "jitterValue", v => v + "°");
 bindRange("gap", "gap", "gapValue", v => v + "°");
 bindRange("holes", "holes", "holesValue", v => v);
+
+// Chute dans le vide : 0 = désactivée. Le nombre peut être décimal.
+bindRange("fallAfter", "fallAfter", "fallAfterValue", v => v > 0 ? v + " s" : "off");
+bindRange("fallGravity", "fallGravity", "fallGravityValue");
 
 document.getElementById("syncMode").addEventListener("change", e => {
   cfg.syncMode = e.target.value;
